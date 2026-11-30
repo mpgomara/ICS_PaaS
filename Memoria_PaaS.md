@@ -85,9 +85,15 @@ Requisitos: Docker Engine y Docker Compose v2, y una clave Gemini válida recié
    docker compose -f compose.local.yaml ps
    ```
 
+   **[Insertar aquí la captura `05-compose-local.png`: salida de `docker compose ps` con ambos servicios saludables.]**
+
 4. Abre `http://localhost:8080`.
 
 5. Crea al menos dos chats, renombra uno con doble clic en la lista y otro desde el título de la conversación, y prueba el envío con Enter y los saltos de línea con Shift+Enter.
+
+   **[Insertar aquí la captura `06-interfaz-chats.png`: interfaz con varios chats y títulos editables.]**
+
+   **[Insertar aquí la captura `07-chat-gemini.png`: intercambio real de mensajes con Gemini, sin datos personales.]**
 
 6. Comprueba salud y persistencia:
 
@@ -96,6 +102,8 @@ Requisitos: Docker Engine y Docker Compose v2, y una clave Gemini válida recié
    docker compose -f compose.local.yaml restart chat
    docker compose -f compose.local.yaml logs --tail=100 chat ia
    ```
+
+   **[Insertar aquí la captura `08-persistencia-reinicio.png`: chats visibles después de reiniciar `chat`.]**
 
 7. Conserva datos al detener:
 
@@ -177,6 +185,8 @@ az acr repository list --name "$ACR" --output table
 
 Los últimos comandos permiten verificar que `chat` e `ia` están en ACR antes de crear la aplicación.
 
+**[Insertar aquí la captura `01-acr-imagenes.png`: salida de `az acr repository list` mostrando las imágenes `chat` e `ia`.]**
+
 ### 6.3 Compose definitivo
 
 Cambia `REPLACE_ACR` en [compose.yaml](compose.yaml) por el nombre real, sin `https://` y sin secretos:
@@ -203,6 +213,10 @@ az webapp create \
   --multicontainer-config-file compose.yaml
 ```
 
+**[Insertar aquí la captura `02-recursos-azure.png`: resultado de CLI que confirme el plan Linux y la aplicación web creados.]**
+
+**[Insertar aquí la captura `03-compose-app-service.png`: configuración Docker Compose multicontenedor activa en App Service, sin datos sensibles.]**
+
 ### 6.5 Registro privado
 
 El siguiente método usa las credenciales de administrador temporalmente. Esta práctica las presenta desde CLI; después conviene desactivar el usuario administrador y usar una identidad administrada o credenciales administradas por Azure.
@@ -223,6 +237,8 @@ unset ACR_PASS
 ```
 
 No escribas ni captures `ACR_PASS`.
+
+**[Esta comprobación puede incluirse junto con la captura `03-compose-app-service.png`; no captures ni publiques credenciales del registro.]**
 
 ### 6.6 Secretos y persistencia
 
@@ -249,6 +265,8 @@ unset GEMINI_KEY FLASK_SECRET
 El comando anterior presenta una entrada visible para `GEMINI_KEY`. Una alternativa segura es llamar `read -s GEMINI_KEY`, que oculta la entrada en terminal; no debe incluirse en la memoria real ni en capturas.
 
 El volumen `${WEBAPP_STORAGE_HOME}/chat:/data` guarda el fichero SQLite de chat en el almacenamiento persistente administrado por App Service. Reiniciar o recrear el contenedor no elimina `/data/chats.db`.
+
+**[Insertar aquí la captura `04-app-settings.png`: nombres de los App settings configurados; ocultar completamente los valores secretos, en especial `GEMINI_API_KEY` y `FLASK_SECRET_KEY`.]**
 
 ### 6.7 Actualización y comprobación
 
@@ -287,20 +305,26 @@ az webapp log tail --resource-group "$RG" --name "$APP"
 
 No existe URL pública para `ia`. Solo `chat` está publicado por el puerto 8080; el nombre `ia` solo pertenece a la red interna de Compose.
 
+**[Insertar aquí la captura `10-url-publica.png`: aplicación abierta desde el navegador usando la URL real de App Service.]**
+
+**[Insertar aquí la captura `09-logs-app-service.png`: salida de `az webapp log tail` con los eventos de los contenedores, sin claves ni tokens.]**
+
 ## 7. Capturas necesarias
 
-No se deben usar capturas simuladas ni mostrar secretos. Añadir al ZIP:
+Las capturas se insertan en los apartados donde se ejecutan y explican los pasos correspondientes. Esta lista sirve como índice de comprobación para preparar el ZIP. No se deben usar capturas simuladas ni mostrar secretos:
 
-1. Registro ACR desde consola mostrando `chat:v1` e `ia:v1`.
-2. Plan y aplicación creados desde CLI.
-3. App Service con Compose multicontenedor activo.
-4. App settings mostrando variables nombradas, ocultando el valor de Gemini.
-5. Comprobación local de `docker compose ps`.
-6. Interfaz con al menos dos chats y títulos editables.
-7. Resultado de una conversación con Gemini.
-8. Reinicio del chat y verificación de que los mensajes persisten.
-9. `az webapp log tail` mostrando ambos contenedores o los eventos disponibles.
-10. URL pública abierta desde el navegador.
+1. `01-acr-imagenes.png` — imágenes del registro ACR, en el apartado 6.2.
+2. `02-recursos-azure.png` — plan y aplicación creados, en el apartado 6.4.
+3. `03-compose-app-service.png` — Compose multicontenedor activo, en el apartado 6.4.
+4. `04-app-settings.png` — nombres de ajustes con valores secretos ocultos, en el apartado 6.6.
+5. `05-compose-local.png` — `docker compose ps`, en el apartado 4.
+6. `06-interfaz-chats.png` — interfaz con chats y títulos, en el apartado 4.
+7. `07-chat-gemini.png` — conversación real, en el apartado 4.
+8. `08-persistencia-reinicio.png` — mensajes conservados tras reiniciar, en el apartado 4.
+9. `09-logs-app-service.png` — logs de App Service, en el apartado 6.7.
+10. `10-url-publica.png` — aplicación abierta con su URL pública, en el apartado 6.7.
+
+Los textos entre corchetes marcan el lugar previsto; reemplázalos por las imágenes reales al completar el despliegue. No se han generado capturas porque todavía no existe un despliegue en Azure.
 
 ## 8. Errores y soluciones
 
