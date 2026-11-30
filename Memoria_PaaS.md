@@ -155,12 +155,23 @@ Se conserva `depends_on` con una condición de salud local, aunque App Service p
 
 ### 6.1 Variables y acceso
 
-Todos los nombres con paréntesis son ejemplos y deben sustituirse por valores únicos:
+Antes de crear recursos, comprueba los requisitos: una suscripción Azure activa con permisos para crear ACR y App Service, Azure CLI y Docker Compose disponibles, Python 3 para generar la clave Flask, una clave Gemini válida y una región con cuota disponible. Si todavía no tienes las herramientas, sigue las guías oficiales de [instalación de Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) y [Docker Engine](https://docs.docker.com/engine/install/). El plan `B1` tiene coste mientras exista; revisa precios y cuotas y elimina los recursos al terminar si ya no los necesitas (apartado 6.8).
+
+Ejecuta los comandos en una misma terminal Bash, porque las variables exportadas se reutilizan en los pasos posteriores. Inicia sesión y comprueba la suscripción activa:
 
 ```sh
 az login
+az account list --output table
 az account set --subscription "<SUBSCRIPCIÓN>"
+az account show --query "{subscription:name, id:id, tenant:tenantId}" --output table
+az version
+docker version
+docker compose version
+```
 
+Sustituye `<SUBSCRIPCIÓN>` por el nombre o identificador correcto. Define los valores de este despliegue:
+
+```sh
 export LOCATION="westeurope"
 export RG="rg-ics-chat-gemini"
 export ACR="<ACR_UNICO>"
@@ -169,42 +180,76 @@ export APP="<APP_UNICA>"
 export SKU="B1"
 ```
 
-No se debe ejecutar desde el portal: el registro, las imágenes, el plan, la aplicación y sus ajustes se crean desde CLI. El portal se utiliza solo para revisar.
+`ACR` debe ser único globalmente, en minúsculas y compuesto por letras y números. `APP` también debe ser único globalmente porque formará parte de `https://<APP>.azurewebsites.net`. Cambia los nombres de ejemplo si ya están ocupados. Comprueba la disponibilidad del nombre ACR:
+
+```sh
+az acr check-name --name "$ACR" --query nameAvailable --output tsv
+```
+
+El resultado esperado es `true`. La creación y configuración se hace con Azure CLI; el portal se puede usar después para revisar los recursos y obtener las capturas requeridas.
 
 ### 6.2 Recursos e imágenes
 
+Primero crea el grupo de recursos, que contendrá los componentes del ejemplo:
+
 ```sh
 az group create --name "$RG" --location "$LOCATION"
-
-az acr create --resource-group "$RG" --name "$ACR" --sku Basic
-az acr build --registry "$ACR" --image chat:v1 ./chat_service
-az acr build --registry "$ACR" --image ia:v1 ./ai_service
-
-az acr repository list --name "$ACR" --output table
+az group show --name "$RG" --query "{name:name, location:location}" --output table
 ```
 
-Los últimos comandos permiten verificar que `chat` e `ia` están en ACR antes de crear la aplicación.
+Después crea el ACR con SKU Basic:
+
+```sh
+az acr create --resource-group "$RG" --name "$ACR" --sku Basic
+```
+
+Construye las dos imágenes en ACR, desde la raíz del repositorio. Cada ruta final es el contexto de construcción que contiene el Dockerfile del servicio:
+
+```sh
+az acr build --registry "$ACR" --image chat:v1 ./chat_service
+az acr build --registry "$ACR" --image ia:v1 ./ai_service
+```
+
+Espera a que ambos comandos terminen correctamente. Comprueba que existen los dos repositorios y la etiqueta `v1`:
+
+```sh
+az acr repository list --name "$ACR" --output table
+az acr repository show-tags --name "$ACR" --repository chat --output table
+az acr repository show-tags --name "$ACR" --repository ia --output table
+```
+
+La lista debe mostrar `chat` e `ia`, y cada consulta de etiquetas debe incluir `v1`. Si una imagen falta, repite el `az acr build` correspondiente antes de continuar.
 
 **[Insertar aquí la captura `01-acr-imagenes.png`: salida de `az acr repository list` mostrando las imágenes `chat` e `ia`.]**
 
 ### 6.3 Compose definitivo
 
-Cambia `REPLACE_ACR` en [compose.yaml](compose.yaml) por el nombre real, sin `https://` y sin secretos:
+Abre [compose.yaml](compose.yaml) en el editor. Reemplaza `REPLACE_ACR` en las dos referencias de imagen por el valor de `$ACR`, sin `https://` ni rutas adicionales:
 
 ```yaml
 image: <ACR_UNICO>.azurecr.io/chat:v1
 image: <ACR_UNICO>.azurecr.io/ia:v1
 ```
 
-No añadas `GEMINI_API_KEY` ni `FLASK_SECRET_KEY` al fichero.
+Guarda el fichero y comprueba que las dos imágenes llevan el mismo nombre de registro y la etiqueta `v1`, y que ya no aparece `REPLACE_ACR`. No añadas `GEMINI_API_KEY`, `FLASK_SECRET_KEY`, contraseñas ni tokens al Compose. No cambies los puertos, las rutas de datos ni `AI_SERVICE_URL`: son los valores definidos para la comunicación entre servicios.
 
 ### 6.4 Plan y aplicación multicontenedor
+
+El plan Linux define la capacidad y el nivel de servicio. Crea el plan y comprueba el SKU:
 
 ```sh
 az appservice plan create \
   --name "$PLAN" --resource-group "$RG" \
   --is-linux --sku "$SKU"
+az appservice plan show \
+  --resource-group "$RG" --name "$PLAN" \
+  --query "{name:name, location:location, kind:kind, sku:sku.name}" \
+  --output table
+```
 
+Ahora crea la Web App configurada para cargar el Compose:
+
+```sh
 az webapp create \
   --resource-group "$RG" \
   --plan "$PLAN" \
@@ -213,13 +258,24 @@ az webapp create \
   --multicontainer-config-file compose.yaml
 ```
 
+Comprueba que se creó y anota el hostname que asignó Azure:
+
+```sh
+az webapp show \
+  --resource-group "$RG" --name "$APP" \
+  --query "{name:name, state:state, host:defaultHostName, location:location}" \
+  --output table
+```
+
+La aplicación todavía puede no iniciar: falta autorizar la descarga de las imágenes y configurar los App settings en los siguientes pasos.
+
 **[Insertar aquí la captura `02-recursos-azure.png`: resultado de CLI que confirme el plan Linux y la aplicación web creados.]**
 
 **[Insertar aquí la captura `03-compose-app-service.png`: configuración Docker Compose multicontenedor activa en App Service, sin datos sensibles.]**
 
 ### 6.5 Registro privado
 
-El siguiente método usa las credenciales de administrador temporalmente. Esta práctica las presenta desde CLI; después conviene desactivar el usuario administrador y usar una identidad administrada o credenciales administradas por Azure.
+App Service necesita permiso para descargar las imágenes privadas. Para esta práctica se usa temporalmente el usuario administrador de ACR. En producción es preferible una identidad administrada con el rol mínimo necesario.
 
 ```sh
 az acr update --name "$ACR" --admin-enabled true
@@ -233,19 +289,20 @@ az webapp config container set \
   --container-registry-user "$ACR_USER" \
   --container-registry-password "$ACR_PASS"
 
-unset ACR_PASS
+unset ACR_PASS ACR_USER
 ```
 
-No escribas ni captures `ACR_PASS`.
+No escribas ni captures `ACR_PASS`. Desactiva el usuario administrador únicamente cuando hayas configurado y probado un mecanismo alternativo de acceso para App Service.
 
 **[Esta comprobación puede incluirse junto con la captura `03-compose-app-service.png`; no captures ni publiques credenciales del registro.]**
 
 ### 6.6 Secretos y persistencia
 
-Genera una clave Flask aleatoria y usa una clave Gemini nueva; no reutilices una clave expuesta:
+Los App settings se inyectan como variables de entorno. La siguiente secuencia pide la clave Gemini sin mostrarla mientras se escribe, genera una clave Flask nueva y configura el modelo y la ruta de SQLite. Ejecútala en una terminal Bash interactiva:
 
 ```sh
-GEMINI_KEY=$(python3 -c 'print(input())')
+read -rsp "Pega la clave API Gemini: " GEMINI_KEY
+printf '\n'
 FLASK_SECRET=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
 
 az webapp config appsettings set \
@@ -262,15 +319,25 @@ az webapp config appsettings set \
 unset GEMINI_KEY FLASK_SECRET
 ```
 
-El comando anterior presenta una entrada visible para `GEMINI_KEY`. Una alternativa segura es llamar `read -s GEMINI_KEY`, que oculta la entrada en terminal; no debe incluirse en la memoria real ni en capturas.
+La clave Gemini debe ser válida y no estar expuesta anteriormente. `GEMINI_MODEL` debe estar habilitado para la clave y soportar `generateContent`; el valor probado para este proyecto es `gemini-3.1-flash-lite`. No ejecutes `echo "$GEMINI_KEY"` ni muestres valores secretos al hacer capturas.
 
-El volumen `${WEBAPP_STORAGE_HOME}/chat:/data` guarda el fichero SQLite de chat en el almacenamiento persistente administrado por App Service. Reiniciar o recrear el contenedor no elimina `/data/chats.db`.
+`WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` habilita el almacenamiento persistente de App Service. El montaje `${WEBAPP_STORAGE_HOME}/chat:/data` guarda `/data/chats.db` fuera del sistema de archivos efímero del contenedor. Al reiniciarlo o recrearlo, los datos deben conservarse.
+
+Comprueba que se han guardado los nombres de los ajustes sin mostrar sus valores:
+
+```sh
+az webapp config appsettings list \
+  --resource-group "$RG" --name "$APP" \
+  --query "[].name" --output tsv
+```
+
+Confirma que aparecen `GEMINI_API_KEY`, `GEMINI_MODEL`, `FLASK_SECRET_KEY`, `AI_SERVICE_URL`, `DATABASE_PATH` y `WEBSITES_ENABLE_APP_SERVICE_STORAGE`. No uses una consulta que imprima valores secretos en una captura.
 
 **[Insertar aquí la captura `04-app-settings.png`: nombres de los App settings configurados; ocultar completamente los valores secretos, en especial `GEMINI_API_KEY` y `FLASK_SECRET_KEY`.]**
 
 ### 6.7 Actualización y comprobación
 
-Después de cualquier cambio en `compose.yaml`:
+Una vez configurado el acceso a ACR y los App settings, guarda la configuración Compose para que App Service descargue las imágenes con sus ajustes finales. Repite este paso cada vez que cambies las referencias de imagen o el Compose:
 
 ```sh
 az webapp config container set \
@@ -282,7 +349,23 @@ az webapp config container set \
 az webapp restart --resource-group "$RG" --name "$APP"
 ```
 
-Obtén la única URL pública:
+Espera a que se inicien los contenedores y comprueba el estado de la Web App:
+
+```sh
+az webapp show \
+  --resource-group "$RG" --name "$APP" \
+  --query "{state:state, host:defaultHostName}" --output table
+```
+
+Activa el registro de contenedores antes de consultar los eventos de arranque:
+
+```sh
+az webapp log config \
+  --resource-group "$RG" --name "$APP" \
+  --docker-container-logging filesystem
+```
+
+Obtén la URL pública y prueba el endpoint de salud:
 
 ```sh
 HOST=$(az webapp show --resource-group "$RG" --name "$APP" \
@@ -291,15 +374,24 @@ printf 'https://%s\n' "$HOST"
 curl -fsS "https://$HOST/healthz"
 ```
 
-Configura y consulta logs:
+Abre `https://$HOST` en el navegador. Crea un chat, envía un mensaje a Gemini y comprueba que aparece una respuesta. Si `/healthz` no devuelve `{"status":"ok"}` o no aparece la página, revisa los logs antes de cambiar la configuración.
+
+Sigue los logs en tiempo real:
 
 ```sh
-az webapp log config \
-  --resource-group "$RG" --name "$APP" \
-  --docker-container-logging filesystem
-
 az webapp log tail --resource-group "$RG" --name "$APP"
 ```
+
+El comando permanece conectado; pulsa `Ctrl+C` para salir. Comprueba que aparecen eventos de `chat` e `ia` o los mensajes de diagnóstico disponibles. No incluyas secretos ni tokens en las capturas.
+
+Para comprobar la persistencia, crea un chat y un mensaje, reinicia la aplicación y vuelve a comprobarlos:
+
+```sh
+az webapp restart --resource-group "$RG" --name "$APP"
+curl -fsS "https://$HOST/healthz"
+```
+
+El reinicio puede tardar. Si falla el primer `curl`, espera unos segundos y vuelve a probar. La conversación debe seguir en la lista después de recargar la página.
 
 **URL pública real (completar tras el despliegue):** `https://<HOST_REAL>`.
 
@@ -308,6 +400,23 @@ No existe URL pública para `ia`. Solo `chat` está publicado por el puerto 8080
 **[Insertar aquí la captura `10-url-publica.png`: aplicación abierta desde el navegador usando la URL real de App Service.]**
 
 **[Insertar aquí la captura `09-logs-app-service.png`: salida de `az webapp log tail` con los eventos de los contenedores, sin claves ni tokens.]**
+
+### 6.8 Detención y eliminación de recursos
+
+Detener la Web App no elimina el plan ni el ACR y no necesariamente detiene los cargos. Cuando termines y ya no necesites conservar estos recursos, revisa primero qué contiene el grupo:
+
+```sh
+az resource list --resource-group "$RG" --output table
+az group show --name "$RG" --query "{name:name, location:location}" --output table
+```
+
+La eliminación del grupo borra permanentemente la Web App, el plan, el registro y sus imágenes. Ejecuta el comando solo si `$RG` es el grupo exclusivo de esta práctica y ya no necesitas sus recursos o datos:
+
+```sh
+az group delete --name "$RG" --yes --no-wait
+```
+
+`--no-wait` devuelve el control antes de que termine el borrado. Puedes comprobar su estado con `az group exists --name "$RG"`; no elimines grupos que contengan recursos ajenos a esta práctica.
 
 ## 7. Capturas necesarias
 
