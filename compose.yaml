@@ -1,38 +1,20 @@
 # Docker Compose para Azure App Service (caso 3).
 # App Service no ejecuta build: las dos imágenes deben existir previamente en el ACR.
+version: "3.8"
 services:
   ia:
-    image: REPLACE_ACR.azurecr.io/ia:v1
+    image: acricspaas.azurecr.io/ia:v1
     environment:
-      GEMINI_API_KEY:
       GEMINI_MODEL: gemini-3.1-flash-lite
-    expose:
-      - "8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3).read()"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
     restart: unless-stopped
 
   chat:
-    image: REPLACE_ACR.azurecr.io/chat:v1
-    depends_on:
-      ia:
-        condition: service_healthy
+    image: acricspaas.azurecr.io/chat:v1
     environment:
       AI_SERVICE_URL: http://ia:8000
       DATABASE_PATH: /data/chats.db
-      FLASK_SECRET_KEY:
     ports:
       - "8080:8080"
     volumes:
-      - ${WEBAPP_STORAGE_HOME}/chat:/data
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=3).read()"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
+      - "${WEBAPP_STORAGE_HOME}/chat:/data"
     restart: unless-stopped

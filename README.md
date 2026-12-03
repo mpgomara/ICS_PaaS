@@ -15,7 +15,7 @@ Solo `chat` está publicado hacia Internet. `ia` se comunica con `chat` dentro d
    cp .env.example .env
    ```
 
-   Sustituye las variables ficticias por una clave Gemini nueva y una clave aleatoria de Flask. La clave Gemini proporcionada originalmente debe considerarse expuesta y revocarse.
+   Sustituye las variables ficticias por una clave Gemini válida y una clave aleatoria de Flask. No reutilices claves expuestas ni las compartas en capturas o mensajes.
 
 2. Construye y ejecuta el Compose local:
 
@@ -29,8 +29,8 @@ Solo `chat` está publicado hacia Internet. `ia` se comunica con `chat` dentro d
 
    ```sh
    docker compose -f compose.local.yaml ps
-   docker compose -f compose.local.yaml logs -f chat ia
    docker compose -f compose.local.yaml restart chat
+   docker compose -f compose.local.yaml logs --tail=100 chat ia
    ```
 
    Las conversaciones deben seguir disponibles tras reiniciar `chat`. Detén la aplicación conservando los datos:

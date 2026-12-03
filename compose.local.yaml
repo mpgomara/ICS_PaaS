@@ -1,4 +1,4 @@
-# Compose de desarrollo local. Sustituye este fichero por compose.yaml solo si se usa Compose fuera de App Service.
+# Compose para desarrollo local; para Azure App Service usa compose.yaml.
 services:
   ia:
     build:

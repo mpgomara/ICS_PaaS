@@ -4,19 +4,26 @@ import unittest
 from unittest.mock import patch
 
 os.environ["FLASK_SECRET_KEY"] = "test-secret"
-os.environ["DATABASE_PATH"] = "/tmp/ics-chat-test.db"
 
-from app import app
+import app as chat_service
+
+app = chat_service.app
 
 
 class ChatApiTests(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
-        os.environ["DATABASE_PATH"] = os.path.join(self.tempdir.name, "test.db")
+        self.database_path_patch = patch.object(
+            chat_service,
+            "DATABASE_PATH",
+            os.path.join(self.tempdir.name, "test.db"),
+        )
+        self.database_path_patch.start()
         app.config.update(TESTING=True)
         self.client = app.test_client()
 
     def tearDown(self):
+        self.database_path_patch.stop()
         self.tempdir.cleanup()
 
     def test_healthz(self):
