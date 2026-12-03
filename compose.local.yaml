@@ -1,4 +1,3 @@
-# Compose para desarrollo local; para Azure App Service usa compose.yaml.
 services:
   ia:
     build:

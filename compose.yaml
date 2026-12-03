@@ -1,4 +1,4 @@
-# Docker Compose para Azure App Service (caso 3).
+# Docker Compose para Azure App Service.
 # App Service no ejecuta build: las dos imágenes deben existir previamente en el ACR.
 version: "3.8"
 services:
