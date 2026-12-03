@@ -1,6 +1,8 @@
 # Memoria_PaaS — Caso 3: Docker Compose con IA en Azure App Service
 
-> Estado revisado el 03-12-2026: el despliegue Azure está operativo en Belgium Central. La aplicación `icspaas-chat` responde HTTP 200, una petición real obtuvo respuesta de Gemini y la persistencia se comprobó tras reiniciar App Service. Los recursos siguen activos y pueden generar cargos. El usuario confirmó haber revocado y sustituido la clave Gemini que se expuso anteriormente.
+URL pública Azure App Service `https://icspaas-chat.azurewebsites.net`
+
+> Los nombres y salidas corresponden a esta suscripción. Al reproducir los pasos en otra cuenta, comprueba los nombres globales y adapta los valores propios de la suscripción. Ejecuta los bloques de Azure en una misma terminal Bash para conservar las variables exportadas.
 
 ## 1. Descripción del despliegue elegido
 
@@ -10,7 +12,7 @@ Azure App Service expone la URL pública `https://icspaas-chat.azurewebsites.net
 
 El despliegue inicial se bloqueó porque no había capacidad B1 en Spain Central y la cuota B1 era 0 en France Central. En un nuevo intento se eligió Belgium Central y allí se crearon el plan Linux B1, la Web App, el ACR Basic y las dos imágenes. Los secretos de runtime ya están configurados, los endpoints responden correctamente y los recursos permanecen activos.
 
-## 2. Arquitectura prevista y comunicación
+## 2. Configuración de los contenedores y comunicación
 
 ```text
 Usuario
@@ -39,14 +41,16 @@ La comunicación comprobada en Azure y en local es:
 5. `ia` devuelve JSON con `reply`.
 6. `chat` guarda la respuesta como mensaje `model` y la muestra al navegador.
 
-## 3. Contenedores e imágenes
+## 3. Imágenes Docker y cambios realizados
 
 | Imagen | Base Docker Hub | Dockerfile | Función |
 |---|---|---|---|
 | `<ACR>.azurecr.io/chat:v1` | `python:3.12-slim` | `chat_service/Dockerfile` | Web, rutas API y SQLite |
 | `<ACR>.azurecr.io/ia:v1` | `python:3.12-slim` | `ai_service/Dockerfile` | Adaptador privado a Gemini |
 
-Se añadieron Flask, Gunicorn y Requests a las dependencias. Gunicorn sirve cada aplicación. Se añadió validación de entradas, límites de longitud, sesiones firmadas por Flask y conexiones SQLite controladas por petición. La interfaz permite crear, renombrar y eliminar chats; se pueden renombrar con doble clic tanto desde la lista como desde el título abierto. Enter envía el mensaje y Shift+Enter inserta un salto de línea.
+Las imágenes parten de `python:3.12-slim`. Las dependencias se declaran con versiones fijadas en `chat_service/requirements.txt` y `ai_service/requirements.txt`: Flask y Gunicorn en ambas, y Requests en `chat`. Gunicorn sirve cada aplicación. En ambos Dockerfiles, `PYTHONDONTWRITEBYTECODE=1` evita generar bytecode `.pyc` y `PYTHONUNBUFFERED=1` hace que los logs de Python se emitan sin esperar a que se vacíe el búfer. La clave Gemini se inyecta en tiempo de ejecución y no se copia en la imagen.
+
+Se añadió validación de entradas, límites de longitud, sesiones firmadas por Flask y conexiones SQLite controladas por petición. La interfaz permite crear, renombrar y eliminar chats; se pueden renombrar con doble clic tanto desde la lista como desde el título abierto. Enter envía el mensaje y Shift+Enter inserta un salto de línea.
 
 El Dockerfile de `chat`:
 
@@ -66,17 +70,19 @@ El Dockerfile de `ia`:
 
 No se utiliza Docker Hub para el despliegue en Azure: las imágenes finales se publican en ACR y el Compose solo referencia el registro privado. En esta suscripción `az acr build` fue denegado por una política de ACR Tasks, así que las imágenes se construyeron localmente y se subieron con `docker push`.
 
-## 4. Prueba local
+No se publicó una copia de estas imágenes en Docker Hub. Los nombres usados en el registro requerido para Azure son `acricspaas.azurecr.io/chat:v1` y `acricspaas.azurecr.io/ia:v1`.
+
+## 4. Guía paso a paso: prueba local
 
 Requisitos: Docker Engine y Docker Compose v2, y una clave Gemini válida recién creada.
 
 1. Crea un fichero de entorno sin subirlo al repositorio:
 
    ```sh
-   cp .env.example .env
+   if [ ! -f .env ]; then cp .env.example .env; fi
    ```
 
-2. Edita `.env` y sustituye las claves ficticias.
+2. Edita `.env` si acabas de crearlo y sustituye las claves ficticias. El comando anterior conserva cualquier `.env` que ya existiera.
 
 3. Construye y arranca:
 
@@ -121,7 +127,7 @@ El Compose local contiene `build` y un volumen nombrado. Es distinto del [compos
 
 En la revisión del 03-12-2026, ambos servicios locales estuvieron `healthy` y `/healthz` devolvió `{"status":"ok"}`. Se creó un chat temporal, se reinició `chat` y el chat seguía disponible (HTTP 200); se eliminó el chat y se ejecutó `docker compose down`, conservando el volumen. Las pruebas unitarias pasaron: 2 pruebas de `chat` y 3 de `ia`. No se hizo otra llamada local de prueba a Gemini; el intercambio real con Gemini se verificó en Azure en el apartado 6.7.
 
-## 5. Compose preparado para Azure
+## 5. Docker Compose de Azure: configuración y contenido
 
 El Compose desplegado está adaptado a la sintaxis documentada para App Service y referencia el ACR actual:
 
@@ -148,7 +154,7 @@ services:
 
 La [documentación de Microsoft sobre Compose en App Service](https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container#configure-multi-container-apps) indica que esta opción está en preview y se retirará el **31 de marzo de 2027**; para nuevos despliegues recomienda sidecars. También indica que `depends_on`, `networks` y opciones no enumeradas pueden ignorarse. Por eso se omitieron `depends_on`, `expose` y los healthchecks del Compose de Azure. El contenedor `ia` escucha internamente en el puerto 8000 y `chat` queda publicado en 8080. Los secretos no se incluyen en Compose, sino que se configuran como App settings.
 
-## 6. Despliegue en Azure por consola
+## 6. Guía paso a paso: despliegue en Azure por consola
 
 ### 6.1 Variables y acceso
 
@@ -347,7 +353,7 @@ az webapp config appsettings list \
 
 La salida contiene `WEBSITES_ENABLE_APP_SERVICE_STORAGE`, `WEBSITE_HTTPLOGGING_RETENTION_DAYS`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `FLASK_SECRET_KEY`, `AI_SERVICE_URL` y `DATABASE_PATH`. Consulta únicamente los nombres, nunca los valores secretos.
 
-**[Pendiente: captura `04-app-settings.png`; captura solo los nombres de los ajustes y oculta sus valores.]**
+**[Pendiente: captura `04-app-settings.png`; captura solo los nombres de los ajustes y oculta todos sus valores.]**
 
 ### 6.7 Actualización y comprobación
 
@@ -429,14 +435,20 @@ az group delete --name rg-ics-chat-gemini --yes --no-wait
 
 `--no-wait` devuelve el control antes de terminar. Comprueba después que ambos grupos ya no existan con `az group exists`.
 
-## 7. Capturas necesarias
+## 7. URL pública y capturas
 
-Las capturas se insertan en los apartados donde se ejecutan y explican los pasos correspondientes. Esta lista sirve como índice de comprobación para preparar el ZIP. No se deben usar capturas simuladas ni mostrar secretos:
+### URL pública
+
+El caso 3 publica una sola URL, la de `chat`: **https://icspaas-chat.azurewebsites.net**. La página y `/healthz` responden HTTP 200. `ia` no tiene URL pública; solo es accesible desde la red de Compose como `http://ia:8000`.
+
+### Capturas necesarias
+
+Las capturas se insertan en los apartados donde se ejecutan y explican los pasos correspondientes. Esta lista sirve como índice para preparar el ZIP. No se deben usar capturas simuladas ni mostrar secretos:
 
 1. `01-acr-imagenes.png` — imágenes `chat:v1` e `ia:v1` publicadas en ACR, en el apartado 6.2.
 2. `02-recursos-azure.png` — plan B1 y Web App creados en Belgium Central, en el apartado 6.4.
 3. `03-compose-app-service.png` — Compose multicontenedor activo, en el apartado 6.4.
-4. `04-app-settings.png` — nombres de ajustes con valores secretos ocultos, en el apartado 6.6 (pendiente de configurar las dos claves).
+4. `04-app-settings.png` — nombres de ajustes con valores secretos ocultos, en el apartado 6.6.
 5. `05-compose-local.png` — `docker compose ps`, en el apartado 4.
 6. `06-interfaz-chats.png` — interfaz con chats y títulos, en el apartado 4.
 7. `07-chat-gemini.png` — conversación real, en el apartado 4.
@@ -531,7 +543,7 @@ Los textos entre corchetes marcan el lugar previsto; reemplázalos por imágenes
 - **Persistencia de SQLite:** se habilitó `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` y Compose monta `${WEBAPP_STORAGE_HOME}/chat:/data`. Se verificó que un chat temporal sobrevivió al reinicio de App Service y luego se eliminó.
 - **Nombres ACR o Web App ocupados:** ambos nombres deben ser globalmente únicos. Ejecutar las comprobaciones de disponibilidad antes de crear recursos y, si un nombre ya está ocupado, elegir otro y actualizar las variables y las referencias de imagen en `compose.yaml`. Hay que comprobarlos de nuevo al reanudar: su disponibilidad anterior no reserva el nombre.
 
-## 9. Componentes y estado final del intento
+## 9. Componentes Azure, persistencia y estado final
 
 | Componente | Estado / uso |
 |---|---|
@@ -543,5 +555,7 @@ Los textos entre corchetes marcan el lugar previsto; reemplázalos por imágenes
 | Identidad administrada de la Web App | Activa; rol `AcrPull` asignado al ACR |
 | App settings | Configurados: `WEBSITES_ENABLE_APP_SERVICE_STORAGE`, `WEBSITE_HTTPLOGGING_RETENTION_DAYS`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `FLASK_SECRET_KEY`, `AI_SERVICE_URL` y `DATABASE_PATH` |
 | `${WEBAPP_STORAGE_HOME}/chat:/data` | Habilitado y configurado; persistencia confirmada tras reiniciar App Service |
+
+La persistencia depende de dos configuraciones de App Service usadas conjuntamente: `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true` habilita el almacenamiento persistente, y el volumen del servicio `chat` monta `${WEBAPP_STORAGE_HOME}/chat` en `/data`. La aplicación guarda SQLite en `/data/chats.db`; se verificó que un chat temporal seguía disponible tras reiniciar App Service. El servicio `ia` no necesita volumen: su estado se limita a atender las peticiones de Gemini.
 
 La entrega final debe ser un único ZIP con PDF, Markdown, capturas, Dockerfiles y Compose. Los archivos generados están en el ZIP sin contener secretos reales. La clave Gemini expuesta anteriormente ya fue revocada y sustituida; completa las capturas antes de entregar.

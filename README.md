@@ -12,10 +12,10 @@ Solo `chat` está publicado hacia Internet. `ia` se comunica con `chat` dentro d
 1. Crea la configuración:
 
    ```sh
-   cp .env.example .env
+   if [ ! -f .env ]; then cp .env.example .env; fi
    ```
 
-   Sustituye las variables ficticias por una clave Gemini válida y una clave aleatoria de Flask. No reutilices claves expuestas ni las compartas en capturas o mensajes.
+   Si se acaba de crear, sustituye las variables ficticias por una clave Gemini válida y una clave aleatoria de Flask. El comando conserva cualquier `.env` ya existente. No reutilices claves expuestas ni las compartas en capturas o mensajes.
 
 2. Construye y ejecuta el Compose local:
 
