@@ -225,7 +225,7 @@ az acr create --resource-group "$RG" --name "$ACR" \
   --location "$LOCATION" --sku Basic
 ```
 
-Se construyen las imágenes localmente y se publican con Docker:
+Se construyen las imágenes localmente y se publican con Docker (la opción -t añade el tag):
 
 ```sh
 az acr login --name "$ACR"

@@ -1,4 +1,4 @@
-# The chat image contains the web UI and its small SQLite-backed API.
+# Dockerfile contenedor chats.
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
